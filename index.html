@@ -2,234 +2,105 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <title>PHANTOM FIX v1.1 — AR GPS Telemetry &amp; Anti-Spoofing HUD</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>AR Pipetting &amp; Mixing Trainer</title>
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
-  <!-- Startup & Mobile Permissions Overlay -->
-  <div id="launch-overlay" class="launch-overlay">
-    <div class="launch-card tactical-panel corner-reticle">
-      <div class="launch-header-row">
-        <span class="launch-badge">AR GPS TELEMETRY &amp; ANTI-SPOOFING</span>
-        <span class="version-pill">v1.1</span>
-      </div>
-      <h1>PHANTOM FIX</h1>
-      <p class="launch-subtitle">
-        <strong>Signal Hunter AR Game &amp; Anti-Spoofing HUD:</strong> Capture 3D Signal Nodes,
-        purge timed Phantom Spoofs flagged by the &chi;&sup2; Kalman Gate, and compare Raw vs. SMA vs. Kalman live.
-      </p>
+  <!-- Horizontally Mirrored Webcam Feed -->
+  <video id="webcam-video" autoplay playsinline muted></video>
 
-      <div class="launch-legend">
-        <span class="legend-item"><i class="dot dot-raw"></i>RAW</span>
-        <span class="legend-item"><i class="dot dot-sma"></i>SMA</span>
-        <span class="legend-item"><i class="dot dot-kalman"></i>KALMAN</span>
-      </div>
+  <!-- Transparent Three.js 3D Lab Canvas -->
+  <canvas id="three-canvas"></canvas>
 
-      <div id="launch-error" class="inline-error hidden" role="alert"></div>
+  <!-- 2D Debug Landmarks Canvas -->
+  <canvas id="debug-canvas" class="hidden"></canvas>
 
-      <div class="launch-actions">
-        <button id="btn-start-live" class="btn btn-primary" type="button">
-          Start Live GPS Mode
-        </button>
-        <button id="btn-start-sim" class="btn btn-secondary" type="button">
-          Start Indoor Sim Mode
-        </button>
-      </div>
-
-      <p class="launch-note">
-        Live GPS requires HTTPS + camera/location permissions. Sim Mode runs 1 Hz synthetic scenarios indoors.
-      </p>
+  <!-- Projected World-Space Container Labels -->
+  <div id="world-labels" class="world-labels">
+    <div id="lbl-tipBox" class="world-label">
+      <div class="wl-title">Sterile Tip Box</div>
+      <div class="wl-sub">Hover to attach</div>
+    </div>
+    <div id="lbl-blue" class="world-label">
+      <div class="wl-title">Blue Dye</div>
+      <div class="wl-vol">300 / 400 µL</div>
+      <div class="wl-badge hidden">CONTAMINATED</div>
+    </div>
+    <div id="lbl-yellow" class="world-label">
+      <div class="wl-title">Yellow Dye</div>
+      <div class="wl-vol">300 / 400 µL</div>
+      <div class="wl-badge hidden">CONTAMINATED</div>
+    </div>
+    <div id="lbl-clear" class="world-label">
+      <div class="wl-title">Clear Diluent</div>
+      <div class="wl-vol">300 / 400 µL</div>
+      <div class="wl-badge hidden">CONTAMINATED</div>
+    </div>
+    <div id="lbl-target" class="world-label">
+      <div class="wl-title">Mixing Flask</div>
+      <div class="wl-vol">0 / 300 µL</div>
+      <div class="wl-badge hidden">CONTAMINATED</div>
+    </div>
+    <div id="lbl-waste" class="world-label">
+      <div class="wl-title">Biohazard Waste</div>
+      <div class="wl-sub">Pinch 4-12 / Dwell 1s / E</div>
     </div>
   </div>
 
-  <!-- Tactical HUD Overlay -->
-  <div id="hud" class="hud hidden">
-    <!-- Top Tactical Bar -->
-    <header class="hud-top">
-      <div class="top-bar tactical-panel">
-        <div class="top-bar-left">
-          <span class="brand-tag">PHANTOM FIX <span class="version-tag">v1.1</span></span>
-          <span id="mode-badge" class="mode-badge mode-sim">SIM</span>
-          <span class="stat-chip">N=<strong id="val-samples">0</strong></span>
-          <span class="stat-chip">ACC <strong id="val-accuracy">--</strong>m</span>
-        </div>
-        <div class="top-bar-right">
-          <span class="stat-chip" title="Raw vs Smoothed Compass Heading">
-            HDG <strong id="val-hdg-raw">--</strong>&deg;&rarr;<strong id="val-hdg-smooth">--</strong>&deg;
-            <span class="jitter-tag">(&sigma;<span id="val-hdg-jitter">0.0</span>&deg;)</span>
-          </span>
-          <button id="btn-freeze" class="btn btn-mini" type="button" title="Freeze telemetry to inspect 3D trails">
-            FREEZE
-          </button>
-          <button id="btn-audio" class="btn btn-mini" type="button" title="Toggle procedural telemetry audio">
-            AUDIO: OFF
-          </button>
-        </div>
+  <!-- Circular Dwell Progress Ring for Waste Bin Ejection -->
+  <svg id="dwell-ring" class="dwell-ring hidden" viewBox="0 0 44 44">
+    <circle class="dwell-bg" cx="22" cy="22" r="18" />
+    <circle id="dwell-progress" class="dwell-fg" cx="22" cy="22" r="18" />
+  </svg>
+
+  <!-- Compact Top HUD -->
+  <header class="hud-top">
+    <div class="protocol-card glass">
+      <div class="protocol-header">
+        <span class="app-title">AR Pipetting &amp; Mixing Trainer</span>
+        <span class="score-pill">Score: <strong id="hud-score">0</strong></span>
       </div>
-
-      <!-- Metrics & Sweeping 2D Radar Row -->
-      <div class="hud-middle-row">
-        <div class="metrics-card tactical-panel corner-reticle">
-          <div class="metrics-header">
-            <span>STREAM</span>
-            <span>DRIFT</span>
-            <span>RMSE</span>
-          </div>
-          <div class="metric-row metric-raw">
-            <span class="metric-name"><i class="dot dot-raw"></i>RAW</span>
-            <span id="val-raw-drift" class="metric-val">-- m</span>
-            <span id="val-raw-rmse" class="metric-val">-- m</span>
-          </div>
-          <div class="metric-row metric-sma">
-            <span class="metric-name"><i class="dot dot-sma"></i>SMA</span>
-            <span id="val-sma-drift" class="metric-val">-- m</span>
-            <span id="val-sma-rmse" class="metric-val">-- m</span>
-          </div>
-          <div class="metric-row metric-kalman">
-            <span class="metric-name"><i class="dot dot-kalman"></i>KALMAN</span>
-            <span id="val-kalman-drift" class="metric-val">-- m</span>
-            <span id="val-kalman-rmse" class="metric-val">-- m</span>
-          </div>
-          <div class="metrics-footer">
-            <span>GAIN <strong id="val-gain" class="gain-val">0.0%</strong></span>
-            <span>GATE <strong id="val-gate-rejects" class="reject-val">0</strong> (<span id="val-gate-rate">0%</span>)</span>
-          </div>
+      <div id="hud-goal" class="protocol-goal">Goal: --</div>
+      <div class="swatch-row">
+        <div class="swatch-item">
+          <span id="swatch-target" class="swatch-box"></span>
+          <span>Target Color</span>
         </div>
-
-        <div id="minimap-wrapper" class="minimap-wrapper tactical-panel">
-          <canvas id="minimap-canvas"></canvas>
+        <div class="swatch-item">
+          <span id="swatch-current" class="swatch-box"></span>
+          <span>Flask Color</span>
         </div>
+        <span id="hud-pipette" class="pipette-pill">Tip: NO_TIP</span>
       </div>
-
-      <div id="hud-notice" class="hud-notice hidden"></div>
-
-      <!-- Game Telemetry Strip -->
-      <div id="game-hud" class="game-hud tactical-panel">
-        <div class="game-stat">
-          <span class="game-lbl">SCORE</span>
-          <strong id="val-game-score" class="game-val">0</strong>
-        </div>
-        <div class="game-stat">
-          <span class="game-lbl">WAVE</span>
-          <strong id="val-game-wave" class="game-val">1</strong>
-        </div>
-        <div class="game-stat">
-          <span class="game-lbl">COMBO</span>
-          <strong id="val-game-combo" class="game-val combo-val">x1</strong>
-        </div>
-        <div class="game-integrity-wrap">
-          <div class="game-integrity-head">
-            <span>INTEGRITY</span>
-            <strong id="val-game-integrity">100%</strong>
-          </div>
-          <div class="integrity-track">
-            <div id="integrity-bar" class="integrity-fill" style="width: 100%"></div>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <!-- Center Aiming Reticle -->
-    <div id="game-reticle-layer" class="reticle-layer">
-      <div id="center-reticle" class="center-reticle"></div>
-      <div id="game-toast" class="game-toast hidden"></div>
+      <div id="hud-checklist" class="checklist"></div>
     </div>
 
-    <!-- Bottom Controls & Slide-Up Settings Drawer -->
-    <footer class="hud-bottom">
-      <div id="settings-drawer" class="settings-drawer tactical-panel corner-reticle hidden">
-        <div class="drawer-header">
-          <span>SIGNAL &amp; GATE CONFIGURATION</span>
-          <button id="btn-close-settings" class="btn-icon" type="button" aria-label="Close settings">&times;</button>
-        </div>
-
-        <div class="drawer-toggles">
-          <label class="toggle-item"><input type="checkbox" id="chk-raw" checked /> <i class="dot dot-raw"></i>RAW</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-sma" checked /> <i class="dot dot-sma"></i>SMA</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-kalman" checked /> <i class="dot dot-kalman"></i>KALMAN</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> RADAR</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-gate" checked /> &chi;&sup2; GATE</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-game" checked /> AR GAME</label>
-        </div>
-
-        <div class="drawer-sliders">
-          <div class="slider-row">
-            <label for="slider-sma">SMA Window (N): <strong id="lbl-sma-val">5</strong></label>
-            <input type="range" id="slider-sma" min="2" max="20" step="1" value="5" />
-          </div>
-          <div class="slider-row">
-            <label for="slider-kalman">Kalman Process Noise (Q): <strong id="lbl-kalman-val">0.50</strong></label>
-            <input type="range" id="slider-kalman" min="0.05" max="5.0" step="0.05" value="0.5" />
-          </div>
-          <div class="slider-row">
-            <label for="slider-chi2">Innovation Gate &chi;&sup2; Threshold: <strong id="lbl-chi2-val">9.21</strong></label>
-            <input type="range" id="slider-chi2" min="3.0" max="20.0" step="0.25" value="9.21" />
-          </div>
-        </div>
-
-        <div id="sim-scenario-row" class="scenario-row">
-          <label for="select-scenario">Sim Scenario:</label>
-          <select id="select-scenario" class="tactical-select">
-            <option value="open_sky">Open Sky (Low Drift)</option>
-            <option value="urban_canyon" selected>Urban Canyon (Multipath)</option>
-            <option value="tunnel_drop">Tunnel Dropout (Signal Loss)</option>
-            <option value="spoof_attack">Spoof Attack (Periodic Jumps)</option>
-          </select>
-        </div>
-
-        <div class="drawer-footer">
-          <button id="btn-switch-mode" class="btn btn-small btn-secondary" type="button">
-            Switch to Live GPS Mode
-          </button>
-        </div>
-      </div>
-
-      <div class="control-bar tactical-panel">
-        <button id="btn-fire" class="btn btn-control btn-fire" type="button">
-          SCAN / PURGE
-        </button>
-        <button id="btn-record" class="btn btn-control" type="button">
-          <span id="rec-dot" class="rec-dot"></span>
-          <span id="rec-label">Record</span>
-        </button>
-        <button id="btn-export" class="btn btn-control" type="button" disabled>
-          Export CSV
-        </button>
-        <button id="btn-origin" class="btn btn-control" type="button">
-          Re-Anchor
-        </button>
-        <button id="btn-spike" class="btn btn-control btn-warn" type="button">
-          Spike +22m
-        </button>
-        <button id="btn-settings" class="btn btn-control" type="button" aria-expanded="false">
-          Settings
-        </button>
-      </div>
-    </footer>
-  </div>
-
-  <!-- Game Over / Mission Debrief Overlay -->
-  <div id="gameover-overlay" class="launch-overlay hidden">
-    <div class="launch-card tactical-panel corner-reticle">
-      <div class="launch-header-row">
-        <span class="launch-badge">SIGNAL INTEGRITY DEPLETED</span>
-        <span class="version-pill">v1.1</span>
-      </div>
-      <h1>MISSION DEBRIEF</h1>
-      <div class="debrief-grid">
-        <div class="debrief-item"><span>FINAL SCORE</span><strong id="debrief-score">0</strong></div>
-        <div class="debrief-item"><span>WAVE REACHED</span><strong id="debrief-wave">1</strong></div>
-        <div class="debrief-item"><span>NODES CAPTURED</span><strong id="debrief-captured">0</strong></div>
-        <div class="debrief-item"><span>SPOOFS PURGED</span><strong id="debrief-purged">0</strong></div>
-      </div>
-      <div class="launch-actions">
-        <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
-      </div>
+    <div class="hud-controls glass">
+      <button id="btn-new-challenge" class="btn btn-primary" type="button">New Challenge</button>
+      <button id="btn-reset" class="btn" type="button">Reset Lab</button>
+      <button id="btn-input-mode" class="btn" type="button">Input: Mouse</button>
+      <button id="btn-debug" class="btn" type="button">Debug (D)</button>
     </div>
+  </header>
+
+  <!-- Floating Toast & Completion Banner -->
+  <div id="toast" class="toast hidden"></div>
+
+  <div id="complete-banner" class="complete-banner glass hidden">
+    <h2>Protocol Complete!</h2>
+    <p id="complete-summary">Color Match Accuracy: 99.2% (+150 pts)</p>
+    <button id="btn-next-challenge" class="btn btn-primary" type="button">Next Challenge</button>
   </div>
 
-  <script type="module" src="./src/main.js"></script>
+  <!-- Monospace Debug Telemetry Panel -->
+  <pre id="debug-panel" class="debug-panel hidden"></pre>
+
+  <!-- Bottom Control Hint -->
+  <div id="controls-hint" class="controls-hint glass">
+    Mouse Mode: Move cursor &bull; Left Click / Space = Pinch Plunger &bull; E = Eject Tip &bull; D = Debug
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
