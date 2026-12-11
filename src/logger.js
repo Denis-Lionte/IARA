@@ -1,13 +1,8 @@
 /**
- * @fileoverview Session recorder, running drift statistics (mean, RMSE),
- * and RFC-4180 CSV exporter.
+ * @fileoverview Session recorder, RMSE / Stability Gain / Rejection Rate metrics,
+ * and CSV exporter for PHANTOM FIX (v1.1).
  */
 
-/**
- * Pads a number to 2 digits with leading zero.
- * @param {number} n
- * @returns {string}
- */
 function pad2(n) {
   return String(n).padStart(2, '0');
 }
@@ -18,16 +13,12 @@ export class DriftLogger {
     this.sessionStartMs = Date.now();
     /** @type {Array<Object>} */
     this.recordedRows = [];
-
     this.resetStats();
   }
 
-  /**
-   * Resets running drift statistics (used when re-anchoring the origin).
-   * Does not discard previously recorded CSV rows unless clearRecording() is called.
-   */
   resetStats() {
     this.sampleCount = 0;
+    this.rejectedCount = 0;
     this.stats = {
       raw: { sumDrift: 0, sumSqDrift: 0 },
       sma: { sumDrift: 0, sumSqDrift: 0 },
@@ -35,18 +26,6 @@ export class DriftLogger {
     };
   }
 
-  /**
-   * Clears all recorded CSV rows and resets stats.
-   */
-  clearAll() {
-    this.recordedRows.length = 0;
-    this.sessionStartMs = Date.now();
-    this.resetStats();
-  }
-
-  /**
-   * Starts recording incoming samples for CSV export.
-   */
   startRecording() {
     if (this.recordedRows.length === 0) {
       this.sessionStartMs = Date.now();
@@ -54,20 +33,19 @@ export class DriftLogger {
     this.isRecording = true;
   }
 
-  /**
-   * Pauses recording incoming samples.
-   */
   stopRecording() {
     this.isRecording = false;
   }
 
   /**
-   * Updates running statistics and optionally appends a row to the CSV buffer.
-   *
    * @param {Object} sample
    */
   logSample(sample) {
     this.sampleCount += 1;
+    if (sample.rejected) {
+      this.rejectedCount += 1;
+    }
+
     this.stats.raw.sumDrift += sample.rawDrift;
     this.stats.raw.sumSqDrift += sample.rawDrift * sample.rawDrift;
 
@@ -97,22 +75,13 @@ export class DriftLogger {
         kalman_z_m: sample.kalmanZ.toFixed(3),
         raw_drift_m: sample.rawDrift.toFixed(3),
         sma_drift_m: sample.smaDrift.toFixed(3),
-        kalman_drift_m: sample.kalmanDrift.toFixed(3)
+        kalman_drift_m: sample.kalmanDrift.toFixed(3),
+        mahalanobis_d2: sample.mahalanobisD2.toFixed(3),
+        gate_rejected: sample.rejected ? '1' : '0'
       });
     }
   }
 
-  /**
-   * Computes current mean drift and RMSE for each estimator.
-   *
-   * @returns {{
-   *   count: number,
-   *   recordedCount: number,
-   *   raw: { mean: number, rmse: number },
-   *   sma: { mean: number, rmse: number },
-   *   kalman: { mean: number, rmse: number }
-   * }}
-   */
   getStats() {
     const n = this.sampleCount;
     const calc = (s) => {
@@ -123,24 +92,28 @@ export class DriftLogger {
       };
     };
 
+    const raw = calc(this.stats.raw);
+    const sma = calc(this.stats.sma);
+    const kalman = calc(this.stats.kalman);
+
+    const stabilityGainPct =
+      raw.rmse > 0.001 ? Math.max(-99, Math.min(99.9, (1 - kalman.rmse / raw.rmse) * 100)) : 0;
+    const rejectionRatePct = n > 0 ? (this.rejectedCount / n) * 100 : 0;
+
     return {
       count: n,
+      rejectedCount: this.rejectedCount,
+      rejectionRatePct,
+      stabilityGainPct,
       recordedCount: this.recordedRows.length,
-      raw: calc(this.stats.raw),
-      sma: calc(this.stats.sma),
-      kalman: calc(this.stats.kalman)
+      raw,
+      sma,
+      kalman
     };
   }
 
-  /**
-   * Builds and downloads the recorded session as `gps-drift-YYYYMMDD-HHMMSS.csv`.
-   *
-   * @returns {boolean} True if export succeeded, false if no rows were recorded.
-   */
   exportCsv() {
-    if (this.recordedRows.length === 0) {
-      return false;
-    }
+    if (this.recordedRows.length === 0) return false;
 
     const columns = [
       'timestamp_iso',
@@ -159,7 +132,9 @@ export class DriftLogger {
       'kalman_z_m',
       'raw_drift_m',
       'sma_drift_m',
-      'kalman_drift_m'
+      'kalman_drift_m',
+      'mahalanobis_d2',
+      'gate_rejected'
     ];
 
     const lines = [columns.join(',')];
@@ -170,7 +145,7 @@ export class DriftLogger {
 
     const now = new Date();
     const filename =
-      `gps-drift-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}` +
+      `phantom-fix-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}` +
       `-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}.csv`;
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -183,7 +158,6 @@ export class DriftLogger {
     a.click();
     document.body.removeChild(a);
 
-    // Defer revocation briefly so mobile browsers can start the download
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     return true;
   }

@@ -1,17 +1,19 @@
 /**
- * @fileoverview Lightweight real-time smoothing filters for 2D GPS coordinates
- * and circular compass headings.
+ * @fileoverview Signal-processing filters for PHANTOM FIX (v1.1):
+ * - MovingAverage2D: Sliding-window arithmetic mean baseline.
+ * - KalmanFilter2D: Accuracy-weighted 2D Kalman filter with Chi-Squared (Mahalanobis)
+ *   innovation gating and consecutive-reject deadlock recovery.
+ * - CircularEMA: Wraparound-safe compass heading smoother.
  */
 
 import { normalizeAngleDeg } from './geo.js';
 
 /**
  * 2D Simple Moving Average (SMA) over local tangent-plane coordinates (x, z).
- * Computes the arithmetic mean of the most recent N samples.
  */
 export class MovingAverage2D {
   /**
-   * @param {number} [windowSize=5] - Number of recent samples to average.
+   * @param {number} [windowSize=5]
    */
   constructor(windowSize = 5) {
     this.windowSize = Math.max(1, Math.round(windowSize));
@@ -20,9 +22,7 @@ export class MovingAverage2D {
   }
 
   /**
-   * Updates the sliding window size and trims older samples if necessary.
-   *
-   * @param {number} n - New window size (>= 1).
+   * @param {number} n
    */
   setWindowSize(n) {
     this.windowSize = Math.max(1, Math.round(n));
@@ -31,19 +31,14 @@ export class MovingAverage2D {
     }
   }
 
-  /**
-   * Clears all buffered samples.
-   */
   reset() {
     this.buffer.length = 0;
   }
 
   /**
-   * Pushes a new (x, z) sample and returns the smoothed position.
-   *
-   * @param {number} x - Local East coordinate in meters.
-   * @param {number} z - Local North coordinate in meters.
-   * @returns {{ x: number, z: number }} Smoothed (x, z) in meters.
+   * @param {number} x
+   * @param {number} z
+   * @returns {{ x: number, z: number }}
    */
   update(x, z) {
     this.buffer.push({ x, z });
@@ -59,67 +54,89 @@ export class MovingAverage2D {
       sumZ += this.buffer[i].z;
     }
 
-    return {
-      x: sumX / len,
-      z: sumZ / len
-    };
+    return { x: sumX / len, z: sumZ / len };
   }
 }
 
 /**
- * Lightweight diagonal-covariance 2D Kalman Filter for stationary/low-velocity GPS smoothing.
+ * Adaptive 2D Kalman Filter with Chi-Squared (Mahalanobis) Innovation Gating.
  *
- * State model (constant position):
- *   x_k = x_{k-1} + w_k,   w_k ~ N(0, Q)
- *   z_k = z_{k-1} + v_k,   v_k ~ N(0, R_k)
+ * Constant-position model:
+ *   P_pred = P + Q
+ *   R = max(1, accuracy)^2
+ *   S = P_pred + R
+ *   d^2 = (measX - x)^2 / S_x + (measZ - z)^2 / S_z
  *
- * Measurement variance R_k is dynamically weighted by the device's reported
- * horizontal accuracy (sigma = max(1, accuracy)):
- *   R_k = sigma^2
- * This causes low-accuracy multipath spikes to produce a small Kalman gain K,
- * automatically down-weighting noisy fixes.
+ * If gateEnabled && d^2 > chi2Threshold (default 9.21 = 99% quantile for 2 DOF),
+ * the fix is flagged as an outlier/spoof and rejected unless consecutiveRejects
+ * reaches maxConsecutiveRejects (deadlock recovery for legitimate fast movement).
  */
 export class KalmanFilter2D {
   /**
    * @param {Object} [options]
-   * @param {number} [options.processNoiseQ=0.5] - Process noise variance Q (m^2 per step).
+   * @param {number} [options.processNoiseQ=0.5]
+   * @param {boolean} [options.gateEnabled=true]
+   * @param {number} [options.chi2Threshold=9.21]
+   * @param {number} [options.maxConsecutiveRejects=6]
    */
-  constructor({ processNoiseQ = 0.5 } = {}) {
+  constructor({
+    processNoiseQ = 0.5,
+    gateEnabled = true,
+    chi2Threshold = 9.21,
+    maxConsecutiveRejects = 6
+  } = {}) {
     this.Q = Math.max(0.001, processNoiseQ);
+    this.gateEnabled = gateEnabled;
+    this.chi2Threshold = Math.max(1.0, chi2Threshold);
+    this.maxConsecutiveRejects = Math.max(2, maxConsecutiveRejects);
+
     this.initialized = false;
     this.x = 0;
     this.z = 0;
     this.px = 1;
     this.pz = 1;
+    this.consecutiveRejects = 0;
   }
 
-  /**
-   * Updates the process noise variance Q.
-   *
-   * @param {number} q - Process noise variance (m^2).
-   */
+  /** @param {number} q */
   setProcessNoise(q) {
     this.Q = Math.max(0.001, Number(q));
   }
 
-  /**
-   * Resets filter state so the next measurement re-initializes the estimate.
-   */
+  /** @param {boolean} enabled */
+  setGateEnabled(enabled) {
+    this.gateEnabled = Boolean(enabled);
+  }
+
+  /** @param {number} threshold */
+  setChi2Threshold(threshold) {
+    this.chi2Threshold = Math.max(1.0, Number(threshold));
+  }
+
   reset() {
     this.initialized = false;
     this.x = 0;
     this.z = 0;
     this.px = 1;
     this.pz = 1;
+    this.consecutiveRejects = 0;
   }
 
   /**
-   * Incorporates a new local-meter GPS fix with reported accuracy.
-   *
-   * @param {number} measX - Measured East coordinate in meters.
-   * @param {number} measZ - Measured North coordinate in meters.
-   * @param {number} [accuracy=10] - Reported horizontal accuracy (1-sigma) in meters.
-   * @returns {{ x: number, z: number, gainX: number, gainZ: number, varianceR: number }}
+   * @param {number} measX
+   * @param {number} measZ
+   * @param {number} [accuracy=10]
+   * @returns {{
+   *   x: number,
+   *   z: number,
+   *   rejected: boolean,
+   *   deadlockRecovered: boolean,
+   *   mahalanobisD2: number,
+   *   sigmaP: number,
+   *   gainX: number,
+   *   gainZ: number,
+   *   varianceR: number
+   * }}
    */
   update(measX, measZ, accuracy = 10) {
     const clampedAcc = Math.max(1.0, Number.isFinite(accuracy) ? accuracy : 10);
@@ -131,26 +148,88 @@ export class KalmanFilter2D {
       this.px = R;
       this.pz = R;
       this.initialized = true;
-      return { x: this.x, z: this.z, gainX: 1, gainZ: 1, varianceR: R };
+      this.consecutiveRejects = 0;
+      return {
+        x: this.x,
+        z: this.z,
+        rejected: false,
+        deadlockRecovered: false,
+        mahalanobisD2: 0,
+        sigmaP: Math.sqrt(this.px + this.pz),
+        gainX: 1,
+        gainZ: 1,
+        varianceR: R
+      };
     }
 
-    // Predict step (constant-position model: x_pred = x, P_pred = P + Q)
+    // Predict step
     const predPx = this.px + this.Q;
     const predPz = this.pz + this.Q;
 
-    // Update step: K = P_pred / (P_pred + R)
-    const gainX = predPx / (predPx + R);
-    const gainZ = predPz / (predPz + R);
+    // Innovation & Mahalanobis distance squared (2 DOF)
+    const innovX = measX - this.x;
+    const innovZ = measZ - this.z;
+    const sx = predPx + R;
+    const sz = predPz + R;
+    const mahalanobisD2 = (innovX * innovX) / sx + (innovZ * innovZ) / sz;
 
-    this.x = this.x + gainX * (measX - this.x);
-    this.z = this.z + gainZ * (measZ - this.z);
+    // Check Innovation Gate
+    if (this.gateEnabled && mahalanobisD2 > this.chi2Threshold) {
+      this.consecutiveRejects += 1;
 
+      if (this.consecutiveRejects < this.maxConsecutiveRejects) {
+        // Reject spike: keep state x, z, allow uncertainty covariance to inflate
+        this.px = predPx;
+        this.pz = predPz;
+        return {
+          x: this.x,
+          z: this.z,
+          rejected: true,
+          deadlockRecovered: false,
+          mahalanobisD2,
+          sigmaP: Math.sqrt(this.px + this.pz),
+          gainX: 0,
+          gainZ: 0,
+          varianceR: R
+        };
+      }
+
+      // Deadlock recovery: user legitimately moved or state diverged permanently
+      this.consecutiveRejects = 0;
+      this.x = measX;
+      this.z = measZ;
+      this.px = R;
+      this.pz = R;
+      return {
+        x: this.x,
+        z: this.z,
+        rejected: false,
+        deadlockRecovered: true,
+        mahalanobisD2,
+        sigmaP: Math.sqrt(this.px + this.pz),
+        gainX: 1,
+        gainZ: 1,
+        varianceR: R
+      };
+    }
+
+    // Normal Kalman update
+    this.consecutiveRejects = 0;
+    const gainX = predPx / sx;
+    const gainZ = predPz / sz;
+
+    this.x = this.x + gainX * innovX;
+    this.z = this.z + gainZ * innovZ;
     this.px = (1 - gainX) * predPx;
     this.pz = (1 - gainZ) * predPz;
 
     return {
       x: this.x,
       z: this.z,
+      rejected: false,
+      deadlockRecovered: false,
+      mahalanobisD2,
+      sigmaP: Math.sqrt(this.px + this.pz),
       gainX,
       gainZ,
       varianceR: R
@@ -160,12 +239,10 @@ export class KalmanFilter2D {
 
 /**
  * Circular Exponential Moving Average (EMA) for compass headings in degrees.
- * Smooths sin(theta) and cos(theta) independently and recovers the angle via atan2,
- * completely avoiding the 359° -> 0° wraparound discontinuity.
  */
 export class CircularEMA {
   /**
-   * @param {number} [alpha=0.2] - Smoothing factor in (0, 1]. Higher = more responsive.
+   * @param {number} [alpha=0.2]
    */
   constructor(alpha = 0.2) {
     this.alpha = Math.min(1, Math.max(0.01, alpha));
@@ -174,18 +251,11 @@ export class CircularEMA {
     this.cosMean = 1;
   }
 
-  /**
-   * Sets the EMA smoothing factor.
-   *
-   * @param {number} a - Smoothing factor in (0, 1].
-   */
+  /** @param {number} a */
   setAlpha(a) {
     this.alpha = Math.min(1, Math.max(0.01, Number(a)));
   }
 
-  /**
-   * Resets internal vector state.
-   */
   reset() {
     this.initialized = false;
     this.sinMean = 0;
@@ -193,10 +263,8 @@ export class CircularEMA {
   }
 
   /**
-   * Updates the circular EMA with a new compass heading in degrees.
-   *
-   * @param {number} headingDeg - Raw heading in degrees.
-   * @returns {number} Smoothed heading in [0, 360).
+   * @param {number} headingDeg
+   * @returns {number}
    */
   update(headingDeg) {
     const rad = normalizeAngleDeg(headingDeg) * (Math.PI / 180);
@@ -212,7 +280,6 @@ export class CircularEMA {
       this.cosMean = this.alpha * c + (1 - this.alpha) * this.cosMean;
     }
 
-    const smoothedRad = Math.atan2(this.sinMean, this.cosMean);
-    return normalizeAngleDeg(smoothedRad * (180 / Math.PI));
+    return normalizeAngleDeg(Math.atan2(this.sinMean, this.cosMean) * (180 / Math.PI));
   }
 }

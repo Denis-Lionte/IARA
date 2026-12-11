@@ -1,7 +1,7 @@
 /**
- * @fileoverview Geodetic and circular math utilities for GPS Drift & Smoothing Visualizer.
- * Uses a local East-North tangent-plane projection around a fixed reference origin
- * to avoid floating-point precision loss when computing meter-level filter updates.
+ * @fileoverview Geodetic and circular math utilities for PHANTOM FIX (v1.1).
+ * Projects WGS84 (lat, lon) fixes onto a local East-North-Up (ENU) tangent plane
+ * in meters (x = East, z = North) to preserve floating-point precision in filter math.
  */
 
 /** WGS84 equatorial Earth radius in meters. */
@@ -13,10 +13,10 @@ const RAD_TO_DEG = 180 / Math.PI;
 /**
  * Computes great-circle distance between two WGS84 coordinates using the Haversine formula.
  *
- * @param {number} lat1 - First latitude in decimal degrees.
- * @param {number} lon1 - First longitude in decimal degrees.
- * @param {number} lat2 - Second latitude in decimal degrees.
- * @param {number} lon2 - Second longitude in decimal degrees.
+ * @param {number} lat1
+ * @param {number} lon1
+ * @param {number} lat2
+ * @param {number} lon2
  * @returns {number} Distance in meters.
  */
 export function haversineDistance(lat1, lon1, lat2, lon2) {
@@ -34,55 +34,52 @@ export function haversineDistance(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Projects a (lat, lon) coordinate onto a local tangent plane centered at (originLat, originLon).
- * Returns local meter offsets where:
- *   x = East (+East, -West)
- *   z = North (+North, -South)
+ * Projects a (lat, lon) coordinate onto a local ENU tangent plane centered at (originLat, originLon).
+ * Returns { x, z } in meters where +x is East and +z is North.
+ * (In Three.js right-handed world space where -Z is North, map North to -z).
  *
- * Note: In Three.js right-handed world space (where -Z is North), map North to -z.
- *
- * @param {number} lat - Target latitude in decimal degrees.
- * @param {number} lon - Target longitude in decimal degrees.
- * @param {number} originLat - Origin latitude in decimal degrees.
- * @param {number} originLon - Origin longitude in decimal degrees.
- * @returns {{ x: number, z: number }} Local East (x) and North (z) coordinates in meters.
+ * @param {number} lat
+ * @param {number} lon
+ * @param {number} originLat
+ * @param {number} originLon
+ * @returns {{ x: number, z: number }}
  */
 export function latLonToLocalMeters(lat, lon, originLat, originLon) {
   const dLatRad = (lat - originLat) * DEG_TO_RAD;
   const dLonRad = (lon - originLon) * DEG_TO_RAD;
   const cosOriginLat = Math.cos(originLat * DEG_TO_RAD);
 
-  const x = dLonRad * cosOriginLat * EARTH_RADIUS_M;
-  const z = dLatRad * EARTH_RADIUS_M;
-
-  return { x, z };
+  return {
+    x: dLonRad * cosOriginLat * EARTH_RADIUS_M,
+    z: dLatRad * EARTH_RADIUS_M
+  };
 }
 
 /**
- * Converts local tangent-plane meter offsets (East x, North z) back into (lat, lon).
+ * Converts local tangent-plane meter offsets (East x, North z) back to (lat, lon).
  *
  * @param {number} x - East offset in meters.
  * @param {number} z - North offset in meters.
- * @param {number} originLat - Origin latitude in decimal degrees.
- * @param {number} originLon - Origin longitude in decimal degrees.
- * @returns {{ lat: number, lon: number }} Geographic coordinates in decimal degrees.
+ * @param {number} originLat
+ * @param {number} originLon
+ * @returns {{ lat: number, lon: number }}
  */
 export function localMetersToLatLon(x, z, originLat, originLon) {
   const cosOriginLat = Math.max(1e-6, Math.cos(originLat * DEG_TO_RAD));
-  const lat = originLat + (z / EARTH_RADIUS_M) * RAD_TO_DEG;
-  const lon = originLon + (x / (EARTH_RADIUS_M * cosOriginLat)) * RAD_TO_DEG;
-
-  return { lat, lon };
+  return {
+    lat: originLat + (z / EARTH_RADIUS_M) * RAD_TO_DEG,
+    lon: originLon + (x / (EARTH_RADIUS_M * cosOriginLat)) * RAD_TO_DEG
+  };
 }
 
 /**
- * Computes 2D Euclidean distance in meters between two local-plane points.
+ * Computes 2D Euclidean distance in meters.
  *
  * @param {number} x1
  * @param {number} z1
  * @param {number} [x2=0]
  * @param {number} [z2=0]
- * @returns {number} Distance in meters.
+ * @returns {number}
  */
 export function distance2D(x1, z1, x2 = 0, z2 = 0) {
   const dx = x1 - x2;
@@ -91,10 +88,10 @@ export function distance2D(x1, z1, x2 = 0, z2 = 0) {
 }
 
 /**
- * Normalizes an angle in degrees into the half-open interval [0, 360).
+ * Normalizes an angle in degrees to [0, 360).
  *
- * @param {number} deg - Angle in degrees.
- * @returns {number} Normalized angle in [0, 360).
+ * @param {number} deg
+ * @returns {number}
  */
 export function normalizeAngleDeg(deg) {
   const wrapped = deg % 360;
@@ -104,27 +101,22 @@ export function normalizeAngleDeg(deg) {
 /**
  * Computes the signed shortest angular difference (a - b) in [-180, 180].
  *
- * @param {number} a - First angle in degrees.
- * @param {number} b - Second angle in degrees.
- * @returns {number} Signed difference in degrees.
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
  */
 export function shortestAngleDiffDeg(a, b) {
-  const diff = ((a - b + 540) % 360) - 180;
-  return diff;
+  return ((a - b + 540) % 360) - 180;
 }
 
 /**
- * Computes the circular standard deviation (in degrees) of a series of compass headings.
- * Uses the mean resultant length R = sqrt(mean(cos)^2 + mean(sin)^2),
- * where sigma_circ = sqrt(-2 * ln(R)) * (180 / pi).
+ * Computes circular standard deviation in degrees from an array of compass headings.
  *
- * @param {number[]} anglesDeg - Array of headings in degrees.
- * @returns {number} Circular standard deviation in degrees (0 if fewer than 2 samples).
+ * @param {number[]} anglesDeg
+ * @returns {number}
  */
 export function circularStdDevDeg(anglesDeg) {
-  if (!anglesDeg || anglesDeg.length < 2) {
-    return 0;
-  }
+  if (!anglesDeg || anglesDeg.length < 2) return 0;
 
   let sumSin = 0;
   let sumCos = 0;
@@ -138,22 +130,7 @@ export function circularStdDevDeg(anglesDeg) {
   const meanSin = sumSin / n;
   const meanCos = sumCos / n;
   const R = Math.min(1, Math.max(1e-9, Math.sqrt(meanSin * meanSin + meanCos * meanCos)));
-
-  if (R >= 0.9999999) {
-    return 0;
-  }
+  if (R >= 0.9999999) return 0;
 
   return Math.sqrt(-2 * Math.log(R)) * RAD_TO_DEG;
-}
-
-/**
- * Converts a compass heading in degrees to an 8-point cardinal abbreviation.
- *
- * @param {number} headingDeg
- * @returns {string}
- */
-export function headingToCardinal(headingDeg) {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const idx = Math.round(normalizeAngleDeg(headingDeg) / 45) % 8;
-  return dirs[idx];
 }

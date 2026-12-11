@@ -4,24 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <title>GPS Drift &amp; Smoothing Visualizer</title>
+  <title>PHANTOM FIX v1.1 — AR GPS Telemetry &amp; Anti-Spoofing HUD</title>
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
   <!-- Startup & Mobile Permissions Overlay -->
   <div id="launch-overlay" class="launch-overlay">
-    <div class="launch-card glass-panel">
-      <div class="launch-badge">WebAR Spatial Telemetry</div>
-      <h1>GPS Drift &amp; Smoothing Visualizer</h1>
+    <div class="launch-card tactical-panel corner-reticle">
+      <div class="launch-header-row">
+        <span class="launch-badge">AR GPS TELEMETRY &amp; ANTI-SPOOFING</span>
+        <span class="version-pill">v1.1</span>
+      </div>
+      <h1>PHANTOM FIX</h1>
       <p class="launch-subtitle">
-        Real-time comparison of <strong>Raw GPS</strong>, <strong>Simple Moving Average</strong>,
-        and an <strong>Accuracy-Weighted 2D Kalman Filter</strong> relative to a 20m North anchor.
+        Real-time comparison of <strong>Raw GPS</strong>, <strong>SMA</strong>, and an
+        <strong>Adaptive 2D Kalman Filter</strong> with &chi;&sup2; Innovation Gating relative to a 20m North anchor.
       </p>
 
       <div class="launch-legend">
-        <span class="legend-item"><i class="dot dot-raw"></i>Raw GPS</span>
-        <span class="legend-item"><i class="dot dot-sma"></i>SMA (N=5)</span>
-        <span class="legend-item"><i class="dot dot-kalman"></i>Kalman 2D</span>
+        <span class="legend-item"><i class="dot dot-raw"></i>RAW</span>
+        <span class="legend-item"><i class="dot dot-sma"></i>SMA</span>
+        <span class="legend-item"><i class="dot dot-kalman"></i>KALMAN</span>
       </div>
 
       <div id="launch-error" class="inline-error hidden" role="alert"></div>
@@ -36,39 +39,46 @@
       </div>
 
       <p class="launch-note">
-        Live GPS requires HTTPS and location/camera permissions. Indoor Sim runs at 1 Hz with synthetic Gaussian drift.
+        Live GPS requires HTTPS + camera/location permissions. Sim Mode runs 1 Hz synthetic scenarios indoors.
       </p>
     </div>
   </div>
 
-  <!-- Main AR HUD (hidden until started) -->
+  <!-- Tactical HUD Overlay -->
   <div id="hud" class="hud hidden">
-    <!-- Top Compact Bar -->
+    <!-- Top Tactical Bar -->
     <header class="hud-top">
-      <div class="top-bar glass-panel">
+      <div class="top-bar tactical-panel">
         <div class="top-bar-left">
+          <span class="brand-tag">PHANTOM FIX <span class="version-tag">v1.1</span></span>
           <span id="mode-badge" class="mode-badge mode-sim">SIM</span>
           <span class="stat-chip">N=<strong id="val-samples">0</strong></span>
-          <span class="stat-chip">Acc <strong id="val-accuracy">--</strong>m</span>
+          <span class="stat-chip">ACC <strong id="val-accuracy">--</strong>m</span>
         </div>
         <div class="top-bar-right">
           <span class="stat-chip" title="Raw vs Smoothed Compass Heading">
-            Hdg <strong id="val-hdg-raw">--</strong>&deg; &rarr; <strong id="val-hdg-smooth">--</strong>&deg;
-            <span class="jitter-tag">(&sigma;=<span id="val-hdg-jitter">0.0</span>&deg;)</span>
+            HDG <strong id="val-hdg-raw">--</strong>&deg;&rarr;<strong id="val-hdg-smooth">--</strong>&deg;
+            <span class="jitter-tag">(&sigma;<span id="val-hdg-jitter">0.0</span>&deg;)</span>
           </span>
+          <button id="btn-freeze" class="btn btn-mini" type="button" title="Freeze telemetry to inspect 3D trails">
+            FREEZE
+          </button>
+          <button id="btn-audio" class="btn btn-mini" type="button" title="Toggle procedural telemetry audio">
+            AUDIO: OFF
+          </button>
         </div>
       </div>
 
-      <!-- Metrics & Minimap Row -->
+      <!-- Metrics & Sweeping 2D Radar Row -->
       <div class="hud-middle-row">
-        <div class="metrics-card glass-panel">
+        <div class="metrics-card tactical-panel corner-reticle">
           <div class="metrics-header">
-            <span>Estimator</span>
-            <span>Drift</span>
+            <span>STREAM</span>
+            <span>DRIFT</span>
             <span>RMSE</span>
           </div>
           <div class="metric-row metric-raw">
-            <span class="metric-name"><i class="dot dot-raw"></i>Raw</span>
+            <span class="metric-name"><i class="dot dot-raw"></i>RAW</span>
             <span id="val-raw-drift" class="metric-val">-- m</span>
             <span id="val-raw-rmse" class="metric-val">-- m</span>
           </div>
@@ -78,13 +88,17 @@
             <span id="val-sma-rmse" class="metric-val">-- m</span>
           </div>
           <div class="metric-row metric-kalman">
-            <span class="metric-name"><i class="dot dot-kalman"></i>Kalman</span>
+            <span class="metric-name"><i class="dot dot-kalman"></i>KALMAN</span>
             <span id="val-kalman-drift" class="metric-val">-- m</span>
             <span id="val-kalman-rmse" class="metric-val">-- m</span>
           </div>
+          <div class="metrics-footer">
+            <span>GAIN <strong id="val-gain" class="gain-val">0.0%</strong></span>
+            <span>GATE <strong id="val-gate-rejects" class="reject-val">0</strong> (<span id="val-gate-rate">0%</span>)</span>
+          </div>
         </div>
 
-        <div id="minimap-wrapper" class="minimap-wrapper glass-panel">
+        <div id="minimap-wrapper" class="minimap-wrapper tactical-panel">
           <canvas id="minimap-canvas"></canvas>
         </div>
       </div>
@@ -92,19 +106,20 @@
       <div id="hud-notice" class="hud-notice hidden"></div>
     </header>
 
-    <!-- Bottom Controls & Settings Drawer -->
+    <!-- Bottom Controls & Slide-Up Settings Drawer -->
     <footer class="hud-bottom">
-      <div id="settings-drawer" class="settings-drawer glass-panel hidden">
+      <div id="settings-drawer" class="settings-drawer tactical-panel corner-reticle hidden">
         <div class="drawer-header">
-          <span>Filter &amp; Display Settings</span>
+          <span>SIGNAL &amp; GATE CONFIGURATION</span>
           <button id="btn-close-settings" class="btn-icon" type="button" aria-label="Close settings">&times;</button>
         </div>
 
         <div class="drawer-toggles">
-          <label class="toggle-item"><input type="checkbox" id="chk-raw" checked /> <i class="dot dot-raw"></i>Raw</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-raw" checked /> <i class="dot dot-raw"></i>RAW</label>
           <label class="toggle-item"><input type="checkbox" id="chk-sma" checked /> <i class="dot dot-sma"></i>SMA</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-kalman" checked /> <i class="dot dot-kalman"></i>Kalman</label>
-          <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> Mini-Map</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-kalman" checked /> <i class="dot dot-kalman"></i>KALMAN</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> RADAR</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-gate" checked /> &chi;&sup2; GATE</label>
         </div>
 
         <div class="drawer-sliders">
@@ -116,6 +131,20 @@
             <label for="slider-kalman">Kalman Process Noise (Q): <strong id="lbl-kalman-val">0.50</strong></label>
             <input type="range" id="slider-kalman" min="0.05" max="5.0" step="0.05" value="0.5" />
           </div>
+          <div class="slider-row">
+            <label for="slider-chi2">Innovation Gate &chi;&sup2; Threshold: <strong id="lbl-chi2-val">9.21</strong></label>
+            <input type="range" id="slider-chi2" min="3.0" max="20.0" step="0.25" value="9.21" />
+          </div>
+        </div>
+
+        <div id="sim-scenario-row" class="scenario-row">
+          <label for="select-scenario">Sim Scenario:</label>
+          <select id="select-scenario" class="tactical-select">
+            <option value="open_sky">Open Sky (Low Drift)</option>
+            <option value="urban_canyon" selected>Urban Canyon (Multipath)</option>
+            <option value="tunnel_drop">Tunnel Dropout (Signal Loss)</option>
+            <option value="spoof_attack">Spoof Attack (Periodic Jumps)</option>
+          </select>
         </div>
 
         <div class="drawer-footer">
@@ -125,7 +154,7 @@
         </div>
       </div>
 
-      <div class="control-bar glass-panel">
+      <div class="control-bar tactical-panel">
         <button id="btn-record" class="btn btn-control" type="button">
           <span id="rec-dot" class="rec-dot"></span>
           <span id="rec-label">Record</span>
@@ -134,10 +163,10 @@
           Export CSV
         </button>
         <button id="btn-origin" class="btn btn-control" type="button">
-          Set Origin
+          Re-Anchor
         </button>
         <button id="btn-spike" class="btn btn-control btn-warn" type="button">
-          Spike +15m
+          Spike +22m
         </button>
         <button id="btn-settings" class="btn btn-control" type="button" aria-expanded="false">
           Settings
