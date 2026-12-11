@@ -183,6 +183,9 @@ export class ARScene {
 
     this._disposables = [];
     this._activeRejections = [];
+    this.gameTargets = new Map();
+    this._raycaster = new THREE.Raycaster();
+    this._pointerNdc = new THREE.Vector2();
     this._animFrameId = null;
     this._lastFrameTime = performance.now();
     this._sigmaP = 2.0;
@@ -322,6 +325,151 @@ export class ARScene {
     this.kalmanTrail.reset();
   }
 
+  /**
+   * Spawns a 3D Signal Beacon or Phantom Spoof target at local ENU (x, z).
+   * @param {{ id: string, type: 'beacon' | 'spoof', x: number, z: number }} target
+   */
+  addGameTarget(target) {
+    if (this.gameTargets.has(target.id)) return;
+
+    const isSpoof = target.type === 'spoof';
+    const colorHex = isSpoof ? 0xff3b5c : 0x38bdf8;
+    const borderCss = isSpoof ? '#ff3b5c' : '#38bdf8';
+
+    const group = new THREE.Group();
+    // Local ENU: +x East, +z North -> Three.js (x, 0, -z)
+    group.position.set(target.x, 0, -target.z);
+
+    const geo = isSpoof
+      ? new THREE.IcosahedronGeometry(0.85, 0)
+      : new THREE.OctahedronGeometry(0.8, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: isSpoof ? 0x991b1b : 0x0284c7,
+      emissiveIntensity: 0.65,
+      wireframe: isSpoof,
+      roughness: 0.2
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 1.65;
+    group.add(mesh);
+
+    // Invisible larger hitbox sphere so mobile tapping/aiming feels responsive
+    const hitGeo = new THREE.SphereGeometry(1.75, 12, 12);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.y = 1.65;
+    hitMesh.userData = { targetId: target.id, targetType: target.type };
+    group.add(hitMesh);
+
+    const ringGeo = new THREE.RingGeometry(0.95, 1.15, 32);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.65
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(ring);
+
+    const label = createLabelSprite(isSpoof ? 'SPOOF!' : 'SIGNAL', borderCss);
+    label.sprite.position.y = 3.0;
+    label.sprite.userData = { targetId: target.id, targetType: target.type };
+    group.add(label.sprite);
+
+    this.scene.add(group);
+    this.gameTargets.set(target.id, {
+      id: target.id,
+      type: target.type,
+      group,
+      mesh,
+      hitMesh,
+      ring,
+      geo,
+      mat,
+      hitGeo,
+      hitMat,
+      ringGeo,
+      ringMat,
+      labelTex: label.texture,
+      labelMat: label.material,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  /**
+   * Removes a 3D game target and disposes its GPU resources.
+   * @param {string} id
+   */
+  removeGameTarget(id) {
+    const item = this.gameTargets.get(id);
+    if (!item) return;
+
+    this.scene.remove(item.group);
+    item.geo.dispose();
+    item.mat.dispose();
+    item.hitGeo.dispose();
+    item.hitMat.dispose();
+    item.ringGeo.dispose();
+    item.ringMat.dispose();
+    item.labelTex.dispose();
+    item.labelMat.dispose();
+    this.gameTargets.delete(id);
+  }
+
+  clearGameTargets() {
+    for (const id of Array.from(this.gameTargets.keys())) {
+      this.removeGameTarget(id);
+    }
+  }
+
+  setGameTargetsVisible(visible) {
+    for (const item of this.gameTargets.values()) {
+      item.group.visible = visible;
+    }
+  }
+
+  /**
+   * Raycasts against active game targets from a screen tap position.
+   * @param {number} clientX
+   * @param {number} clientY
+   * @returns {string | null} Hit target ID or null.
+   */
+  raycastTargetAtClientPoint(clientX, clientY) {
+    this._pointerNdc.x = (clientX / window.innerWidth) * 2 - 1;
+    this._pointerNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+    return this._raycastNdc(this._pointerNdc);
+  }
+
+  /**
+   * Raycasts against active game targets from the center tactical reticle (0, 0).
+   * @returns {string | null}
+   */
+  raycastCenterTarget() {
+    this._pointerNdc.set(0, 0);
+    return this._raycastNdc(this._pointerNdc);
+  }
+
+  /** @private */
+  _raycastNdc(ndc) {
+    const candidates = [];
+    for (const item of this.gameTargets.values()) {
+      if (item.group.visible) {
+        candidates.push(item.hitMesh);
+      }
+    }
+    if (candidates.length === 0) return null;
+
+    this._raycaster.setFromCamera(ndc, this.camera);
+    const hits = this._raycaster.intersectObjects(candidates, false);
+    if (hits.length > 0 && hits[0].object?.userData?.targetId) {
+      return hits[0].object.userData.targetId;
+    }
+    return null;
+  }
+
   dispose() {
     if (this._animFrameId !== null) {
       cancelAnimationFrame(this._animFrameId);
@@ -340,6 +488,7 @@ export class ARScene {
     this.rawTrail.dispose();
     this.smaTrail.dispose();
     this.kalmanTrail.dispose();
+    this.clearGameTargets();
 
     for (const fx of this._activeRejections) {
       this._disposeRejectionEffect(fx);
@@ -657,6 +806,15 @@ export class ARScene {
         const pulse = 1 + 0.08 * Math.sin(now * 0.004);
         const radius = this._sigmaP * pulse;
         this.kalmanHalo.scale.set(radius, radius, 1);
+      }
+
+      // Animate floating/spinning game targets
+      for (const item of this.gameTargets.values()) {
+        const speed = item.type === 'spoof' ? 2.6 : 1.3;
+        item.mesh.rotation.y += dt * speed;
+        item.mesh.position.y = 1.65 + Math.sin(now * 0.003 + item.phase) * 0.22;
+        const ringPulse = 1 + 0.14 * Math.sin(now * 0.005 + item.phase);
+        item.ring.scale.set(ringPulse, ringPulse, 1);
       }
 
       // Animate & clean up Innovation Gate rejection effects

@@ -23,6 +23,7 @@ export class DriftMinimap {
 
     this.trails = { raw: [], sma: [], kalman: [] };
     this.rejectedBlips = [];
+    this.gameTargets = [];
     this.visibility = { raw: true, sma: true, kalman: true };
     this.currentAccuracy = 5;
     this.sweepAngle = 0;
@@ -33,6 +34,10 @@ export class DriftMinimap {
 
   setVisibility(key, visible) {
     this.visibility[key] = visible;
+  }
+
+  setGameTargets(targets) {
+    this.gameTargets = targets || [];
   }
 
   reset() {
@@ -168,6 +173,31 @@ export class DriftMinimap {
     ctx.beginPath();
     ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
     ctx.fill();
+
+    // Game targets: Beacons (cyan diamonds) & Spoofs (pulsing crimson triangles)
+    for (let i = 0; i < this.gameTargets.length; i++) {
+      const t = this.gameTargets[i];
+      const tx = cx + t.x * scalePxPerM;
+      const ty = cy - t.z * scalePxPerM;
+      if (t.type === 'beacon') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - 4.5);
+        ctx.lineTo(tx + 4.5, ty);
+        ctx.lineTo(tx, ty + 4.5);
+        ctx.lineTo(tx - 4.5, ty);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - 5);
+        ctx.lineTo(tx + 4.5, ty + 3.5);
+        ctx.lineTo(tx - 4.5, ty + 3.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
 
     // Rejected spike blips (crimson X)
     for (let i = 0; i < this.rejectedBlips.length; i++) {

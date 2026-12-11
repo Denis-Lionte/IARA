@@ -15,6 +15,7 @@ import { ARScene } from './arScene.js';
 import { TelemetryAudio } from './audio.js';
 import { DriftMinimap } from './minimap.js';
 import { DriftLogger } from './logger.js';
+import { GameEngine } from './game.js';
 
 const HEADING_JITTER_WINDOW = 30;
 
@@ -71,6 +72,24 @@ const lblChi2Val = document.getElementById('lbl-chi2-val');
 const simScenarioRow = document.getElementById('sim-scenario-row');
 const selectScenario = document.getElementById('select-scenario');
 const btnSwitchMode = document.getElementById('btn-switch-mode');
+const chkGame = document.getElementById('chk-game');
+
+// Game DOM References
+const gameHud = document.getElementById('game-hud');
+const gameReticleLayer = document.getElementById('game-reticle-layer');
+const valGameScore = document.getElementById('val-game-score');
+const valGameWave = document.getElementById('val-game-wave');
+const valGameCombo = document.getElementById('val-game-combo');
+const valGameIntegrity = document.getElementById('val-game-integrity');
+const integrityBar = document.getElementById('integrity-bar');
+const gameToast = document.getElementById('game-toast');
+const btnFire = document.getElementById('btn-fire');
+const gameoverOverlay = document.getElementById('gameover-overlay');
+const debriefScore = document.getElementById('debrief-score');
+const debriefWave = document.getElementById('debrief-wave');
+const debriefCaptured = document.getElementById('debrief-captured');
+const debriefPurged = document.getElementById('debrief-purged');
+const btnPlayAgain = document.getElementById('btn-play-again');
 
 // Core Modules
 const smaFilter = new MovingAverage2D(5);
@@ -89,11 +108,14 @@ const simulator = new GpsSimulator({
 const audio = new TelemetryAudio();
 const logger = new DriftLogger();
 const minimap = new DriftMinimap(minimapCanvas);
+const game = new GameEngine();
 
 let arScene = null;
 let currentMode = 'sim';
 let watchId = null;
 let isFrozen = false;
+let gameLoopId = null;
+let toastTimeoutId = null;
 
 let originLat = null;
 let originLon = null;
@@ -206,8 +228,23 @@ function processPositionFix(position) {
 
   if (kalmanRes.rejected) {
     audio.playRejectAlert();
+    if (game.active && !game.gameOver) {
+      const spoof = game.spawnSpoof(rawLocal.x, rawLocal.z);
+      if (spoof) {
+        arScene?.addGameTarget(spoof);
+        minimap.setGameTargets(game.targets);
+      }
+    }
   } else {
     audio.playFixTick();
+  }
+
+  // Check proximity auto-capture using Kalman-smoothed position
+  if (game.active && !game.gameOver) {
+    const proxHits = game.checkProximityCaptures(kalmanLocal.x, kalmanLocal.z, 6.0);
+    for (const hit of proxHits) {
+      handleGameHitResult(hit, true);
+    }
   }
 
   const stats = logger.getStats();
@@ -374,6 +411,9 @@ async function launchApp(mode) {
   arScene.startOrientationControls();
   await arScene.startWebcam();
 
+  // Initialize AR Game targets & timer
+  initGameSession();
+
   launchOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
 
@@ -382,6 +422,87 @@ async function launchApp(mode) {
   } else {
     startSimMode();
   }
+}
+
+function showGameToast(text, isSpoof = false) {
+  gameToast.textContent = text;
+  gameToast.classList.toggle('spoof', isSpoof);
+  gameToast.classList.remove('hidden');
+  if (toastTimeoutId) clearTimeout(toastTimeoutId);
+  toastTimeoutId = window.setTimeout(() => {
+    gameToast.classList.add('hidden');
+  }, 1500);
+}
+
+function syncGameHud() {
+  valGameScore.textContent = String(game.score);
+  valGameWave.textContent = String(game.wave);
+  valGameCombo.textContent = `x${game.combo}`;
+  valGameIntegrity.textContent = `${game.integrity}%`;
+  integrityBar.style.width = `${game.integrity}%`;
+  integrityBar.classList.toggle('low', game.integrity <= 35);
+}
+
+function handleGameHitResult(res, isProximity = false) {
+  if (!res) return;
+  arScene?.removeGameTarget(res.target.id);
+  for (const b of res.newBeacons) {
+    arScene?.addGameTarget(b);
+  }
+  minimap.setGameTargets(game.targets);
+
+  if (res.target.type === 'beacon') {
+    audio.playCapture();
+    showGameToast(`${isProximity ? 'PROXIMITY ' : ''}NODE +${res.points}`, false);
+  } else {
+    audio.playPurge();
+    showGameToast(`SPOOF PURGED +${res.points}`, true);
+  }
+
+  if (res.leveledUp) {
+    audio.playWaveUp();
+    showGameToast(`WAVE ${game.wave}!`, false);
+  }
+  syncGameHud();
+}
+
+function initGameSession() {
+  arScene?.clearGameTargets();
+  game.reset();
+  for (const t of game.targets) {
+    arScene?.addGameTarget(t);
+  }
+  minimap.setGameTargets(game.targets);
+  gameoverOverlay.classList.add('hidden');
+  syncGameHud();
+
+  if (gameLoopId !== null) clearInterval(gameLoopId);
+  gameLoopId = window.setInterval(() => {
+    if (isFrozen || !game.active || game.gameOver) return;
+    const { expiredSpoofs, spawnedSpoofs, integrityChanged } = game.tick(0.2);
+
+    for (const id of expiredSpoofs) {
+      arScene?.removeGameTarget(id);
+    }
+    for (const s of spawnedSpoofs) {
+      arScene?.addGameTarget(s);
+    }
+    if (expiredSpoofs.length > 0 || spawnedSpoofs.length > 0) {
+      minimap.setGameTargets(game.targets);
+    }
+    if (integrityChanged) {
+      audio.playDamage();
+      showGameToast('SPOOF BREACH -15% INTEGRITY', true);
+      syncGameHud();
+    }
+    if (game.gameOver) {
+      debriefScore.textContent = String(game.score);
+      debriefWave.textContent = String(game.wave);
+      debriefCaptured.textContent = String(game.capturedCount);
+      debriefPurged.textContent = String(game.purgedCount);
+      gameoverOverlay.classList.remove('hidden');
+    }
+  }, 200);
 }
 
 // Launch Buttons
@@ -444,6 +565,40 @@ btnOrigin.addEventListener('click', () => {
 
 btnSpike.addEventListener('click', () => {
   simulator.triggerSpike(22);
+});
+
+btnFire.addEventListener('click', () => {
+  if (!game.active || game.gameOver || !arScene) return;
+  const hitId = arScene.raycastCenterTarget();
+  if (hitId) {
+    handleGameHitResult(game.hitTarget(hitId, false));
+  } else {
+    showGameToast('AIM AT SIGNAL OR SPOOF', true);
+  }
+});
+
+// Tap directly on 3D targets in AR view
+window.addEventListener('click', (e) => {
+  if (!game.active || game.gameOver || !arScene) return;
+  if (e.target.closest('.tactical-panel') || e.target.closest('.launch-overlay')) return;
+  const hitId = arScene.raycastTargetAtClientPoint(e.clientX, e.clientY);
+  if (hitId) {
+    handleGameHitResult(game.hitTarget(hitId, false));
+  }
+});
+
+btnPlayAgain.addEventListener('click', () => {
+  initGameSession();
+});
+
+chkGame.addEventListener('change', (e) => {
+  const enabled = e.target.checked;
+  game.active = enabled;
+  gameHud.classList.toggle('hidden', !enabled);
+  gameReticleLayer.classList.toggle('hidden', !enabled);
+  btnFire.classList.toggle('hidden', !enabled);
+  arScene?.setGameTargetsVisible(enabled);
+  minimap.setGameTargets(enabled ? game.targets : []);
 });
 
 // Settings Drawer
@@ -520,6 +675,7 @@ btnSwitchMode.addEventListener('click', () => {
 });
 
 window.addEventListener('beforeunload', () => {
+  if (gameLoopId !== null) clearInterval(gameLoopId);
   stopPositionSources();
   window.removeEventListener('deviceorientation', handleDeviceOrientation);
   minimap.dispose();

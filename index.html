@@ -17,8 +17,8 @@
       </div>
       <h1>PHANTOM FIX</h1>
       <p class="launch-subtitle">
-        Real-time comparison of <strong>Raw GPS</strong>, <strong>SMA</strong>, and an
-        <strong>Adaptive 2D Kalman Filter</strong> with &chi;&sup2; Innovation Gating relative to a 20m North anchor.
+        <strong>Signal Hunter AR Game &amp; Anti-Spoofing HUD:</strong> Capture 3D Signal Nodes,
+        purge timed Phantom Spoofs flagged by the &chi;&sup2; Kalman Gate, and compare Raw vs. SMA vs. Kalman live.
       </p>
 
       <div class="launch-legend">
@@ -104,7 +104,38 @@
       </div>
 
       <div id="hud-notice" class="hud-notice hidden"></div>
+
+      <!-- Game Telemetry Strip -->
+      <div id="game-hud" class="game-hud tactical-panel">
+        <div class="game-stat">
+          <span class="game-lbl">SCORE</span>
+          <strong id="val-game-score" class="game-val">0</strong>
+        </div>
+        <div class="game-stat">
+          <span class="game-lbl">WAVE</span>
+          <strong id="val-game-wave" class="game-val">1</strong>
+        </div>
+        <div class="game-stat">
+          <span class="game-lbl">COMBO</span>
+          <strong id="val-game-combo" class="game-val combo-val">x1</strong>
+        </div>
+        <div class="game-integrity-wrap">
+          <div class="game-integrity-head">
+            <span>INTEGRITY</span>
+            <strong id="val-game-integrity">100%</strong>
+          </div>
+          <div class="integrity-track">
+            <div id="integrity-bar" class="integrity-fill" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
     </header>
+
+    <!-- Center Aiming Reticle -->
+    <div id="game-reticle-layer" class="reticle-layer">
+      <div id="center-reticle" class="center-reticle"></div>
+      <div id="game-toast" class="game-toast hidden"></div>
+    </div>
 
     <!-- Bottom Controls & Slide-Up Settings Drawer -->
     <footer class="hud-bottom">
@@ -120,6 +151,7 @@
           <label class="toggle-item"><input type="checkbox" id="chk-kalman" checked /> <i class="dot dot-kalman"></i>KALMAN</label>
           <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> RADAR</label>
           <label class="toggle-item"><input type="checkbox" id="chk-gate" checked /> &chi;&sup2; GATE</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-game" checked /> AR GAME</label>
         </div>
 
         <div class="drawer-sliders">
@@ -155,6 +187,9 @@
       </div>
 
       <div class="control-bar tactical-panel">
+        <button id="btn-fire" class="btn btn-control btn-fire" type="button">
+          SCAN / PURGE
+        </button>
         <button id="btn-record" class="btn btn-control" type="button">
           <span id="rec-dot" class="rec-dot"></span>
           <span id="rec-label">Record</span>
@@ -173,6 +208,26 @@
         </button>
       </div>
     </footer>
+  </div>
+
+  <!-- Game Over / Mission Debrief Overlay -->
+  <div id="gameover-overlay" class="launch-overlay hidden">
+    <div class="launch-card tactical-panel corner-reticle">
+      <div class="launch-header-row">
+        <span class="launch-badge">SIGNAL INTEGRITY DEPLETED</span>
+        <span class="version-pill">v1.1</span>
+      </div>
+      <h1>MISSION DEBRIEF</h1>
+      <div class="debrief-grid">
+        <div class="debrief-item"><span>FINAL SCORE</span><strong id="debrief-score">0</strong></div>
+        <div class="debrief-item"><span>WAVE REACHED</span><strong id="debrief-wave">1</strong></div>
+        <div class="debrief-item"><span>NODES CAPTURED</span><strong id="debrief-captured">0</strong></div>
+        <div class="debrief-item"><span>SPOOFS PURGED</span><strong id="debrief-purged">0</strong></div>
+      </div>
+      <div class="launch-actions">
+        <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="./src/main.js"></script>

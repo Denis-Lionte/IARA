@@ -565,3 +565,164 @@ body {
     font-size: 10.5px;
   }
 }
+
+/* Game HUD Strip */
+.game-hud {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.game-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.game-lbl {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.game-val {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.combo-val {
+  color: var(--sma-color);
+}
+
+.game-integrity-wrap {
+  flex: 1;
+  max-width: 140px;
+}
+
+.game-integrity-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.game-integrity-head strong {
+  color: var(--kalman-color);
+}
+
+.integrity-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.integrity-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00f5a0, #38bdf8);
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+.integrity-fill.low {
+  background: linear-gradient(90deg, #ff3b5c, #ffb020);
+}
+
+/* Center Tactical Aiming Reticle */
+.reticle-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 15;
+}
+
+.center-reticle {
+  width: 54px;
+  height: 54px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  border-radius: 50%;
+  position: relative;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+}
+
+.center-reticle::before,
+.center-reticle::after {
+  content: "";
+  position: absolute;
+  background: rgba(0, 245, 160, 0.85);
+}
+
+.center-reticle::before {
+  width: 10px;
+  height: 1.5px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.center-reticle::after {
+  width: 1.5px;
+  height: 10px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.game-toast {
+  margin-top: 14px;
+  background: rgba(6, 12, 22, 0.85);
+  border: 1px solid var(--kalman-color);
+  color: var(--kalman-color);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.game-toast.spoof {
+  border-color: var(--raw-color);
+  color: #fecdd3;
+}
+
+.btn-fire {
+  background: linear-gradient(135deg, rgba(0, 245, 160, 0.28), rgba(56, 189, 248, 0.28));
+  border-color: var(--kalman-color);
+  color: #f8fafc;
+}
+
+/* Mission Debrief Grid */
+.debrief-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.debrief-item {
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-tactical);
+  border-radius: 8px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.debrief-item span {
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.debrief-item strong {
+  font-size: 1.15rem;
+  color: var(--kalman-color);
+}
