@@ -1,801 +1,151 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>LocAR.js WebAR Dashboard</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #000;
-      color: #fff;
-    }
-
-    #overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      background: rgba(10, 15, 25, 0.9);
-      z-index: 10000;
-      padding: 24px;
-      text-align: center;
-    }
-
-    #overlay h2 {
-      font-size: 1.6rem;
-      margin-bottom: 12px;
-      color: #00e5ff;
-    }
-
-    #overlay p {
-      font-size: 0.95rem;
-      color: #cbd5e1;
-      max-width: 320px;
-      margin-bottom: 24px;
-      line-height: 1.4;
-    }
-
-    #start-btn {
-      padding: 14px 28px;
-      font-size: 1.1rem;
-      font-weight: 700;
-      border: none;
-      border-radius: 30px;
-      background: linear-gradient(135deg, #00c6ff, #0072ff);
-      color: white;
-      cursor: pointer;
-      box-shadow: 0 4px 15px rgba(0, 198, 255, 0.4);
-      transition: transform 0.15s ease;
-    }
-
-    #start-btn:active {
-      transform: scale(0.96);
-    }
-
-    /* HUD Top Bar */
-    #hud-top {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      right: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      z-index: 2000;
-      pointer-events: none;
-      gap: 10px;
-    }
-
-    /* Compass Rose Widget */
-    #compass-container {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 16px;
-      padding: 8px 12px;
-      min-width: 110px;
-    }
-
-    #compass-dial {
-      width: 70px;
-      height: 70px;
-      position: relative;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 4px;
-      transition: transform 0.1s ease-out;
-    }
-
-    .cardinal-label {
-      position: absolute;
-      font-weight: bold;
-      font-size: 12px;
-    }
-
-    .cardinal-n {
-      top: 2px;
-      color: #ff4757;
-    }
-
-    .cardinal-s {
-      bottom: 2px;
-      color: #70a1ff;
-    }
-
-    .cardinal-e {
-      right: 4px;
-      color: #eccc68;
-    }
-
-    .cardinal-w {
-      left: 4px;
-      color: #2ed573;
-    }
-
-    #compass-needle {
-      position: absolute;
-      width: 4px;
-      height: 44px;
-      background: linear-gradient(to bottom, #ff4757 50%, #dfe4ea 50%);
-      border-radius: 2px;
-    }
-
-    #heading-value {
-      font-size: 12px;
-      font-weight: 700;
-      color: #00e5ff;
-    }
-
-    /* Telemetry Panel */
-    #telemetry-panel {
-      flex: 1;
-      max-width: 240px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 16px;
-      padding: 8px 12px;
-      font-size: 11px;
-      line-height: 1.4;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-
-    .panel-section-title {
-      font-weight: bold;
-      color: #00e5ff;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      padding-bottom: 2px;
-      margin-bottom: 2px;
-    }
-
-    .data-row {
-      display: flex;
-      justify-content: space-between;
-    }
-
-    .data-label {
-      color: #94a3b8;
-    }
-
-    .data-val {
-      color: #f8fafc;
-      font-weight: 600;
-    }
-
-    /* Action Buttons (Bottom-Right) - High Z-Index & pointer-events active */
-    #action-bar {
-      position: absolute;
-      bottom: 58px;
-      right: 14px;
-      z-index: 2500;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      pointer-events: auto;
-    }
-
-    .fab-btn {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 12px 18px;
-      border-radius: 26px;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      background: #0f172a;
-      color: #fff;
-      font-size: 13px;
-      font-weight: bold;
-      cursor: pointer;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
-      user-select: none;
-      -webkit-user-select: none;
-      touch-action: manipulation;
-    }
-
-    .fab-btn:active {
-      transform: scale(0.95);
-      background: #00bcd4;
-      color: #000;
-    }
-
-    .fab-icon {
-      font-size: 16px;
-    }
-
-    /* Status Bar at the Bottom */
-    #status-bar {
-      position: absolute;
-      bottom: 12px;
-      left: 12px;
-      right: 12px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 12px;
-      color: #94a3b8;
-      z-index: 2000;
-      pointer-events: none;
-      text-align: center;
-    }
-
-    #status-text {
-      color: #38ef7d;
-      font-weight: 600;
-    }
-
-    #marker-library-panel {
-      position: absolute;
-      left: 12px;
-      bottom: 70px;
-      width: min(280px, calc(100vw - 24px));
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 16px;
-      padding: 10px 12px;
-      z-index: 2200;
-      pointer-events: auto;
-      max-height: 35vh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-
-    #marker-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-
-    .marker-list-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      background: rgba(15, 23, 42, 0.7);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 10px;
-      padding: 7px 8px;
-      cursor: pointer;
-    }
-
-    .marker-list-item:hover {
-      border-color: rgba(0, 229, 255, 0.65);
-    }
-
-    .marker-list-meta {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .marker-list-name {
-      font-size: 12px;
-      font-weight: 700;
-      color: #f8fafc;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .marker-list-sub {
-      font-size: 10px;
-      color: #94a3b8;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .marker-list-delete {
-      border: none;
-      background: rgba(239, 68, 68, 0.15);
-      color: #fecaca;
-      border-radius: 8px;
-      font-size: 11px;
-      padding: 5px 7px;
-      cursor: pointer;
-    }
-
-    #marker-library-toggle {
-      display: none;
-    }
-
-    /* Modal dialog for creating a marker - Highest z-index */
-    #modal-overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      background: rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(6px);
-      display: none;
-      justify-content: center;
-      align-items: center;
-      z-index: 5000;
-      padding: 20px;
-    }
-
-    .modal-box {
-      width: 100%;
-      max-width: 360px;
-      background: #0f172a;
-      border: 1px solid rgba(0, 229, 255, 0.3);
-      border-radius: 18px;
-      padding: 22px;
-      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
-      pointer-events: auto;
-    }
-
-    .modal-title {
-      font-size: 1.25rem;
-      font-weight: 700;
-      color: #00e5ff;
-      margin-bottom: 14px;
-    }
-
-    .form-group {
-      margin-bottom: 12px;
-    }
-
-    .form-group label {
-      display: block;
-      font-size: 11px;
-      color: #94a3b8;
-      margin-bottom: 4px;
-      font-weight: 600;
-    }
-
-    .form-input {
-      width: 100%;
-      padding: 10px 12px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      border-radius: 8px;
-      color: #fff;
-      font-size: 14px;
-    }
-
-    .form-input:focus {
-      outline: none;
-      border-color: #00e5ff;
-    }
-
-    .form-row {
-      display: flex;
-      gap: 8px;
-    }
-
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-      margin-top: 18px;
-    }
-
-    .btn-secondary {
-      padding: 10px 18px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      background: transparent;
-      color: #cbd5e1;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .btn-primary {
-      padding: 10px 20px;
-      border-radius: 8px;
-      border: none;
-      background: linear-gradient(135deg, #00c6ff, #0072ff);
-      color: white;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    /* Popup card when clicking a 3D Marker */
-    #marker-info-card {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 85%;
-      max-width: 320px;
-      background: rgba(15, 23, 42, 0.95);
-      backdrop-filter: blur(12px);
-      border: 2px solid #00e5ff;
-      border-radius: 18px;
-      padding: 20px;
-      z-index: 4500;
-      display: none;
-      box-shadow: 0 10px 40px rgba(0, 229, 255, 0.25);
-      animation: popIn 0.2s ease-out;
-      pointer-events: auto;
-    }
-
-    @keyframes popIn {
-      from {
-        transform: translate(-50%, -45%) scale(0.9);
-        opacity: 0;
-      }
-
-      to {
-        transform: translate(-50%, -50%) scale(1);
-        opacity: 1;
-      }
-    }
-
-    #marker-info-title {
-      font-size: 1.25rem;
-      font-weight: bold;
-      color: #00e5ff;
-      margin-bottom: 8px;
-    }
-
-    #marker-info-desc {
-      font-size: 0.95rem;
-      line-height: 1.45;
-      color: #e2e8f0;
-      margin-bottom: 14px;
-      white-space: pre-wrap;
-    }
-
-    #marker-info-coords {
-      font-size: 11px;
-      font-family: monospace;
-      color: #94a3b8;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      padding-top: 8px;
-      margin-bottom: 14px;
-    }
-
-    #marker-info-close {
-      width: 100%;
-      padding: 12px;
-      background: #00e5ff;
-      color: #0b1120;
-      border: none;
-      border-radius: 8px;
-      font-weight: bold;
-      font-size: 14px;
-      cursor: pointer;
-    }
-
-    @media (max-width: 640px) {
-      body {
-        height: 100vh;
-        height: 100dvh;
-        overflow: hidden;
-      }
-
-      #overlay,
-      #modal-overlay {
-        height: 100vh;
-        height: 100dvh;
-      }
-
-      #hud-top {
-        top: max(8px, env(safe-area-inset-top));
-        left: 8px;
-        right: 8px;
-        align-items: flex-start;
-        gap: 8px;
-      }
-
-      #compass-container {
-        flex: 0 0 72px;
-        min-width: 0;
-        padding: 6px 5px;
-        border-radius: 12px;
-      }
-
-      #compass-dial {
-        width: 46px;
-        height: 46px;
-        margin-bottom: 2px;
-      }
-
-      #compass-needle {
-        height: 30px;
-        width: 3px;
-      }
-
-      .cardinal-label {
-        font-size: 10px;
-      }
-
-      #heading-value {
-        font-size: 11px;
-      }
-
-      #telemetry-panel {
-        flex: 1;
-        min-width: 0;
-        max-width: none;
-        padding: 8px 10px;
-        border-radius: 12px;
-        font-size: 11px;
-      }
-
-      .gps-data-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 2px 10px;
-      }
-
-      #telemetry-sensors {
-        display: none;
-        margin-top: 6px;
-      }
-
-      #telemetry-panel.expanded #telemetry-sensors {
-        display: block;
-      }
-
-      #telemetry-toggle {
-        display: block;
-        width: 100%;
-        border: 0;
-        background: transparent;
-        color: #00e5ff;
-        text-align: left;
-        font: inherit;
-        cursor: pointer;
-        pointer-events: auto;
-      }
-
-      #action-bar {
-        left: 8px;
-        right: 8px;
-        bottom: calc(52px + env(safe-area-inset-bottom));
-        display: flex;
-        flex-direction: row;
-        justify-content: stretch;
-        gap: 7px;
-      }
-
-      .fab-btn {
-        flex: 1 1 0;
-        min-width: 0;
-        justify-content: center;
-        gap: 5px;
-        padding: 11px 6px;
-        border-radius: 16px;
-        font-size: 11px;
-        white-space: nowrap;
-      }
-
-      .fab-icon {
-        font-size: 14px;
-      }
-
-      #marker-library-toggle {
-        display: flex;
-      }
-
-      #status-bar {
-        left: 8px;
-        right: 8px;
-        bottom: calc(6px + env(safe-area-inset-bottom));
-        padding: 7px 9px;
-        font-size: 11px;
-      }
-
-      #marker-library-panel {
-        display: none;
-        left: 8px;
-        right: 8px;
-        bottom: calc(106px + env(safe-area-inset-bottom));
-        width: auto;
-        max-width: none;
-        max-height: min(34dvh, 280px);
-        padding: 10px;
-        border-radius: 14px;
-      }
-
-      #marker-library-panel.open {
-        display: flex;
-      }
-
-      .marker-list-item {
-        min-height: 44px;
-      }
-
-      .modal-box {
-        max-height: calc(100dvh - 32px);
-        overflow-y: auto;
-        padding: 18px 14px;
-      }
-
-      #marker-info-card {
-        width: calc(100% - 32px);
-        max-width: 380px;
-        padding: 16px;
-      }
-    }
-
-    @media (max-width: 380px) {
-      #compass-container {
-        flex-basis: 64px;
-      }
-
-      #telemetry-panel {
-        padding: 7px 8px;
-      }
-
-      .fab-btn {
-        font-size: 10px;
-      }
-    }
-
-    @media (max-height: 520px) and (max-width: 900px) {
-      #hud-top {
-        top: max(6px, env(safe-area-inset-top));
-      }
-
-      #telemetry-sensors {
-        max-height: 30dvh;
-        overflow-y: auto;
-      }
-
-      #marker-library-panel {
-        max-height: 38dvh;
-      }
-    }
-  </style>
+  <title>GPS Drift &amp; Smoothing Visualizer</title>
+  <link rel="stylesheet" href="./src/style.css" />
 </head>
-
 <body>
-  <div id="overlay">
-    <h2>WebAR Geospatial HUD</h2>
-    <p>Grant camera, motion sensors, and geolocation to view and place 3D AR coordinate markers.</p>
-    <button id="start-btn">Start AR Experience</button>
-  </div>
+  <!-- Startup & Mobile Permissions Overlay -->
+  <div id="launch-overlay" class="launch-overlay">
+    <div class="launch-card glass-panel">
+      <div class="launch-badge">WebAR Spatial Telemetry</div>
+      <h1>GPS Drift &amp; Smoothing Visualizer</h1>
+      <p class="launch-subtitle">
+        Real-time comparison of <strong>Raw GPS</strong>, <strong>Simple Moving Average</strong>,
+        and an <strong>Accuracy-Weighted 2D Kalman Filter</strong> relative to a 20m North anchor.
+      </p>
 
-  <!-- HUD Top Bar -->
-  <div id="hud-top">
-    <!-- Compass Widget -->
-    <div id="compass-container">
-      <div id="compass-dial">
-        <span class="cardinal-label cardinal-n">N</span>
-        <span class="cardinal-label cardinal-e">E</span>
-        <span class="cardinal-label cardinal-s">S</span>
-        <span class="cardinal-label cardinal-w">W</span>
-        <div id="compass-needle"></div>
-      </div>
-      <div id="heading-value">---° --</div>
-    </div>
-
-    <!-- Sensor Telemetry Info -->
-    <div id="telemetry-panel">
-      <button id="telemetry-toggle" class="panel-section-title" type="button" aria-expanded="false">
-        GPS LOCATION <span aria-hidden="true"> · Sensors +</span>
-      </button>
-      <div class="gps-data-grid">
-        <div class="data-row"><span class="data-label">LAT:</span><span id="val-lat" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">LON:</span><span id="val-lon" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">ALT:</span><span id="val-alt" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">ACC:</span><span id="val-acc" class="data-val">--</span></div>
+      <div class="launch-legend">
+        <span class="legend-item"><i class="dot dot-raw"></i>Raw GPS</span>
+        <span class="legend-item"><i class="dot dot-sma"></i>SMA (N=5)</span>
+        <span class="legend-item"><i class="dot dot-kalman"></i>Kalman 2D</span>
       </div>
 
-      <div id="telemetry-sensors">
-        <div class="panel-section-title" style="margin-top: 5px;">ACCELEROMETER (m/s²)</div>
-        <div class="data-row"><span class="data-label">X:</span><span id="val-ax" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">Y:</span><span id="val-ay" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">Z:</span><span id="val-az" class="data-val">--</span></div>
+      <div id="launch-error" class="inline-error hidden" role="alert"></div>
 
-        <div class="panel-section-title" style="margin-top: 5px;">ORIENTATION (°)</div>
-        <div class="data-row"><span class="data-label">ALPHA:</span><span id="val-alpha" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">BETA:</span><span id="val-beta" class="data-val">--</span></div>
-        <div class="data-row"><span class="data-label">GAMMA:</span><span id="val-gamma" class="data-val">--</span></div>
+      <div class="launch-actions">
+        <button id="btn-start-live" class="btn btn-primary" type="button">
+          Start Live GPS Mode
+        </button>
+        <button id="btn-start-sim" class="btn btn-secondary" type="button">
+          Start Indoor Sim Mode
+        </button>
       </div>
+
+      <p class="launch-note">
+        Live GPS requires HTTPS and location/camera permissions. Indoor Sim runs at 1 Hz with synthetic Gaussian drift.
+      </p>
     </div>
   </div>
 
-  <div id="marker-library-panel">
-    <div class="panel-section-title" style="margin-bottom: 8px;">SAVED MARKERS</div>
-    <div id="marker-list"></div>
-  </div>
-
-  <!-- Bottom Floating Action Buttons -->
-  <div id="action-bar">
-    <button id="add-marker-btn" class="fab-btn">
-      <span class="fab-icon">📍</span> Drop Marker Here
-    </button>
-    <button id="custom-coords-btn" class="fab-btn">
-      <span class="fab-icon">✍️</span> Enter Coordinates
-    </button>
-    <button id="marker-library-toggle" class="fab-btn" type="button" aria-expanded="false">
-      <span class="fab-icon">📚</span> Saved
-    </button>
-  </div>
-
-  <!-- Status Bar at the Bottom -->
-  <div id="status-bar">
-    Status: <span id="status-text">Waiting to start...</span>
-  </div>
-
-  <!-- Modal Dialog: Create Marker with Custom Coordinates / Altitude / Info -->
-  <div id="modal-overlay">
-    <div class="modal-box">
-      <div class="modal-title">Create 3D AR Marker</div>
-
-      <div class="form-group">
-        <label>Marker Title</label>
-        <input type="text" id="input-title" class="form-input" placeholder="e.g. Secret Treasure / Meeting Point" />
-      </div>
-
-      <div class="form-group">
-        <label>Description / Info</label>
-        <textarea id="input-desc" class="form-input" rows="2"
-          placeholder="Information to show when tapped..."></textarea>
-      </div>
-
-      <div class="form-row">
-        <div class="form-group" style="flex: 1;">
-          <label>Latitude</label>
-          <input type="number" step="any" id="input-lat" class="form-input" placeholder="e.g. 47.65123" />
+  <!-- Main AR HUD (hidden until started) -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Compact Bar -->
+    <header class="hud-top">
+      <div class="top-bar glass-panel">
+        <div class="top-bar-left">
+          <span id="mode-badge" class="mode-badge mode-sim">SIM</span>
+          <span class="stat-chip">N=<strong id="val-samples">0</strong></span>
+          <span class="stat-chip">Acc <strong id="val-accuracy">--</strong>m</span>
         </div>
-        <div class="form-group" style="flex: 1;">
-          <label>Longitude</label>
-          <input type="number" step="any" id="input-lon" class="form-input" placeholder="e.g. 26.25123" />
+        <div class="top-bar-right">
+          <span class="stat-chip" title="Raw vs Smoothed Compass Heading">
+            Hdg <strong id="val-hdg-raw">--</strong>&deg; &rarr; <strong id="val-hdg-smooth">--</strong>&deg;
+            <span class="jitter-tag">(&sigma;=<span id="val-hdg-jitter">0.0</span>&deg;)</span>
+          </span>
         </div>
       </div>
 
-      <div class="form-row">
-        <div class="form-group" style="flex: 1;">
-          <label>Altitude (m)</label>
-          <input type="number" step="any" id="input-alt" class="form-input" placeholder="0 (relative to ground)"
-            value="0" />
+      <!-- Metrics & Minimap Row -->
+      <div class="hud-middle-row">
+        <div class="metrics-card glass-panel">
+          <div class="metrics-header">
+            <span>Estimator</span>
+            <span>Drift</span>
+            <span>RMSE</span>
+          </div>
+          <div class="metric-row metric-raw">
+            <span class="metric-name"><i class="dot dot-raw"></i>Raw</span>
+            <span id="val-raw-drift" class="metric-val">-- m</span>
+            <span id="val-raw-rmse" class="metric-val">-- m</span>
+          </div>
+          <div class="metric-row metric-sma">
+            <span class="metric-name"><i class="dot dot-sma"></i>SMA</span>
+            <span id="val-sma-drift" class="metric-val">-- m</span>
+            <span id="val-sma-rmse" class="metric-val">-- m</span>
+          </div>
+          <div class="metric-row metric-kalman">
+            <span class="metric-name"><i class="dot dot-kalman"></i>Kalman</span>
+            <span id="val-kalman-drift" class="metric-val">-- m</span>
+            <span id="val-kalman-rmse" class="metric-val">-- m</span>
+          </div>
         </div>
-        <div class="form-group" style="flex: 1;">
-          <label>Pin Color</label>
-          <input type="color" id="input-color" class="form-input" style="height: 38px; padding: 2px;" value="#00e5ff" />
+
+        <div id="minimap-wrapper" class="minimap-wrapper glass-panel">
+          <canvas id="minimap-canvas"></canvas>
         </div>
       </div>
 
-      <div class="modal-actions">
-        <button id="modal-cancel-btn" class="btn-secondary">Cancel</button>
-        <button id="modal-submit-btn" class="btn-primary">Place Marker</button>
-      </div>
-    </div>
-  </div>
+      <div id="hud-notice" class="hud-notice hidden"></div>
+    </header>
 
-  <!-- Tapped Marker Info Card -->
-  <div id="marker-info-card">
-    <div id="marker-info-title">Marker Title</div>
-    <div id="marker-info-desc">Detailed info about this place...</div>
-    <div id="marker-info-coords">Lat: 0.00000 | Lon: 0.00000 | Alt: 0m</div>
-    <button id="marker-info-close">Close</button>
+    <!-- Bottom Controls & Settings Drawer -->
+    <footer class="hud-bottom">
+      <div id="settings-drawer" class="settings-drawer glass-panel hidden">
+        <div class="drawer-header">
+          <span>Filter &amp; Display Settings</span>
+          <button id="btn-close-settings" class="btn-icon" type="button" aria-label="Close settings">&times;</button>
+        </div>
+
+        <div class="drawer-toggles">
+          <label class="toggle-item"><input type="checkbox" id="chk-raw" checked /> <i class="dot dot-raw"></i>Raw</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-sma" checked /> <i class="dot dot-sma"></i>SMA</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-kalman" checked /> <i class="dot dot-kalman"></i>Kalman</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> Mini-Map</label>
+        </div>
+
+        <div class="drawer-sliders">
+          <div class="slider-row">
+            <label for="slider-sma">SMA Window (N): <strong id="lbl-sma-val">5</strong></label>
+            <input type="range" id="slider-sma" min="2" max="20" step="1" value="5" />
+          </div>
+          <div class="slider-row">
+            <label for="slider-kalman">Kalman Process Noise (Q): <strong id="lbl-kalman-val">0.50</strong></label>
+            <input type="range" id="slider-kalman" min="0.05" max="5.0" step="0.05" value="0.5" />
+          </div>
+        </div>
+
+        <div class="drawer-footer">
+          <button id="btn-switch-mode" class="btn btn-small btn-secondary" type="button">
+            Switch to Live GPS Mode
+          </button>
+        </div>
+      </div>
+
+      <div class="control-bar glass-panel">
+        <button id="btn-record" class="btn btn-control" type="button">
+          <span id="rec-dot" class="rec-dot"></span>
+          <span id="rec-label">Record</span>
+        </button>
+        <button id="btn-export" class="btn btn-control" type="button" disabled>
+          Export CSV
+        </button>
+        <button id="btn-origin" class="btn btn-control" type="button">
+          Set Origin
+        </button>
+        <button id="btn-spike" class="btn btn-control btn-warn" type="button">
+          Spike +15m
+        </button>
+        <button id="btn-settings" class="btn btn-control" type="button" aria-expanded="false">
+          Settings
+        </button>
+      </div>
+    </footer>
   </div>
 
   <script type="module" src="./src/main.js"></script>
 </body>
-
 </html>
